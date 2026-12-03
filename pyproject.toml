@@ -1,6 +1,6 @@
 [project]
 name = "ytdlp-tray"
-version = "1.0.0"
+version = "1.1.1"
 description = "System-tray yt-dlp download server for YouTube"
 requires-python = ">=3.11"
 dependencies = [

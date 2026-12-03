@@ -2,7 +2,7 @@
 // @name         YouTube yt-dlp Downloader
 // @homepage     https://github.com/mkostechuk/ytdlp-tray
 // @namespace    https://github.com/mkostechuk/ytdlp-tray
-// @version      2.3
+// @version      2.4
 // @description  Adds a Download button to YouTube video & Shorts pages calling a local yt-dlp API
 // @author       miko
 // @match        https://www.youtube.com/*
@@ -32,7 +32,7 @@
 
     function sizeStyle(isShorts) {
         return isShorts
-            ? 'height:40px; min-width:40px; padding:0 12px;'
+            ? 'height:48px; width:48px; padding:0; border-radius:24px; margin-bottom:16px; flex-shrink:0;'
             : 'height:36px; min-width:36px; padding:0 10px; margin-left:8px;';
     }
 
@@ -140,17 +140,40 @@
     }
 
     // ── Injection: Shorts ─────────────────────────────────────────────────
-    function injectShorts() {
-        if (document.getElementById(BTN_ID)) return;
+    // Shorts action buttons panel (like / dislike / share / remix …).
+    // Current layout first, older layouts as fallbacks.
+    const SHORTS_PANEL_SELECTORS = [
+        'ytd-shorts reel-action-bar-view-model',
+        'ytd-reel-video-renderer[is-active] #actions',
+        '#actions.ytd-reel-player-overlay-renderer',
+        'ytd-shorts #actions',
+    ].join(',');
 
-        // Shorts action buttons panel (like / dislike / share / remix …)
-        const panel =
-            document.querySelector('ytd-reel-video-renderer[is-active] #actions') ||
-            document.querySelector('#actions.ytd-reel-player-overlay-renderer') ||
-            document.querySelector('ytd-shorts #actions');
+    // Several Shorts may be rendered at once (previous / next); pick the
+    // visible panel closest to the middle of the viewport.
+    function findShortsPanel() {
+        const mid = window.innerHeight / 2;
+        let best = null, bestDist = Infinity;
+        for (const el of document.querySelectorAll(SHORTS_PANEL_SELECTORS)) {
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (r.bottom <= 0 || r.top >= window.innerHeight) continue;
+            const dist = Math.abs((r.top + r.bottom) / 2 - mid);
+            if (dist < bestDist) { best = el; bestDist = dist; }
+        }
+        return best;
+    }
+
+    function injectShorts() {
+        const panel = findShortsPanel();
         if (!panel) return;
 
-        const btn = createButton(true);
+        const existing = document.getElementById(BTN_ID);
+        if (existing && panel.contains(existing)) return;
+
+        // Reuse the existing button (keeps its download state) if it ended up
+        // in another Short's panel; otherwise create a new one.
+        const btn = existing || createButton(true);
         // Insert at the top of the action panel so it's immediately visible
         panel.insertBefore(btn, panel.firstChild);
     }
@@ -159,6 +182,14 @@
     function tryInject() {
         if (isWatch())  injectWatch();
         if (isShorts()) injectShorts();
+    }
+
+    // YouTube mutates the DOM constantly; run at most one injection check per frame.
+    let _injectQueued = false;
+    function scheduleInject() {
+        if (_injectQueued) return;
+        _injectQueued = true;
+        requestAnimationFrame(() => { _injectQueued = false; tryInject(); });
     }
 
     // ── SPA navigation handling ───────────────────────────────────────────
@@ -171,7 +202,7 @@
             stopPolling();
             document.getElementById(BTN_ID)?.remove();
         }
-        tryInject();
+        scheduleInject();
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
